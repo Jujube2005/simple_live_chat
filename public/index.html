@@ -1,0 +1,30 @@
+
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Customer Chat</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-role="customer">
+
+  <div class="chat-container">
+    <h2>Customer Chat</h2>
+
+    <div id="messages" class="messages"></div>
+
+    <form id="chat-form">
+      <input
+        type="text"
+        id="message-input"
+        placeholder="พิมพ์ข้อความ..."
+        autocomplete="off"
+      >
+      <button type="submit">ส่ง</button>
+    </form>
+  </div>
+
+  <script src="chat.js"></script>
+</body>
+</html>
