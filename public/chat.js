@@ -3406,6 +3406,11 @@
   socket.on("chat-message", (message) => {
     const messageElement = document.createElement("div");
     messageElement.classList.add("message");
+    if (message.sender.toLowerCase() === "customer") {
+      messageElement.classList.add("customer");
+    } else {
+      messageElement.classList.add("admin");
+    }
     const sender = document.createElement("strong");
     sender.textContent = message.sender;
     const content = document.createElement("span");

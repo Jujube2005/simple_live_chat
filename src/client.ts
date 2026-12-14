@@ -49,6 +49,12 @@ socket.on("chat-message", (message: ChatMessage) => {
   const messageElement = document.createElement("div");
   messageElement.classList.add("message");
 
+  if (message.sender.toLowerCase() === "customer") {
+    messageElement.classList.add("customer");
+  } else {
+    messageElement.classList.add("admin");
+  }
+
   const sender = document.createElement("strong");
   sender.textContent = message.sender;
 
