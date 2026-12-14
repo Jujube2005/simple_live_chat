@@ -3100,11 +3100,11 @@
       if (~this._readyState.indexOf("open"))
         return this;
       this.engine = new Socket(this.uri, this.opts);
-      const socket2 = this.engine;
+      const socket = this.engine;
       const self2 = this;
       this._readyState = "opening";
       this.skipReconnect = false;
-      const openSubDestroy = on(socket2, "open", function() {
+      const openSubDestroy = on(socket, "open", function() {
         self2.onopen();
         fn && fn();
       });
@@ -3118,13 +3118,13 @@
           this.maybeReconnectOnOpen();
         }
       };
-      const errorSub = on(socket2, "error", onError);
+      const errorSub = on(socket, "error", onError);
       if (false !== this._timeout) {
         const timeout = this._timeout;
         const timer = this.setTimeoutFn(() => {
           openSubDestroy();
           onError(new Error("timeout"));
-          socket2.close();
+          socket.close();
         }, timeout);
         if (this.opts.autoUnref) {
           timer.unref();
@@ -3155,12 +3155,12 @@
       this.cleanup();
       this._readyState = "open";
       this.emitReserved("open");
-      const socket2 = this.engine;
+      const socket = this.engine;
       this.subs.push(
-        on(socket2, "ping", this.onping.bind(this)),
-        on(socket2, "data", this.ondata.bind(this)),
-        on(socket2, "error", this.onerror.bind(this)),
-        on(socket2, "close", this.onclose.bind(this)),
+        on(socket, "ping", this.onping.bind(this)),
+        on(socket, "data", this.ondata.bind(this)),
+        on(socket, "error", this.onerror.bind(this)),
+        on(socket, "close", this.onclose.bind(this)),
         // @ts-ignore
         on(this.decoder, "decoded", this.ondecoded.bind(this))
       );
@@ -3210,14 +3210,14 @@
      * @public
      */
     socket(nsp, opts) {
-      let socket2 = this.nsps[nsp];
-      if (!socket2) {
-        socket2 = new Socket2(this, nsp, opts);
-        this.nsps[nsp] = socket2;
-      } else if (this._autoConnect && !socket2.active) {
-        socket2.connect();
+      let socket = this.nsps[nsp];
+      if (!socket) {
+        socket = new Socket2(this, nsp, opts);
+        this.nsps[nsp] = socket;
+      } else if (this._autoConnect && !socket.active) {
+        socket.connect();
       }
-      return socket2;
+      return socket;
     }
     /**
      * Called upon a socket close.
@@ -3225,11 +3225,11 @@
      * @param socket
      * @private
      */
-    _destroy(socket2) {
+    _destroy(socket) {
       const nsps = Object.keys(this.nsps);
       for (const nsp of nsps) {
-        const socket3 = this.nsps[nsp];
-        if (socket3.active) {
+        const socket2 = this.nsps[nsp];
+        if (socket2.active) {
           return;
         }
       }
@@ -3384,42 +3384,62 @@
   });
 
   // src/client.ts
-  var socket = lookup2();
-  var chatForm = document.querySelector("#chat-form");
-  var messageInput = document.querySelector("#message-input");
-  var messagesContainer = document.querySelector("#messages");
-  if (!chatForm || !messageInput || !messagesContainer) {
-    throw new Error("Chat elements not found");
+  async function startChat() {
+    const chatForm = document.querySelector("#chat-form");
+    const messageInput = document.querySelector("#message-input");
+    const messagesContainer = document.querySelector("#messages");
+    if (!chatForm || !messageInput || !messagesContainer) {
+      throw new Error("Chat elements not found");
+    }
+    try {
+      const response = await fetch("/api/guest-session", {
+        method: "GET",
+        credentials: "same-origin",
+        cache: "no-store"
+      });
+      if (!response.ok) {
+        throw new Error("Unable to get guest session");
+      }
+      const session = await response.json();
+      console.log("Guest Room:", session.roomId);
+      const socket = lookup2({
+        withCredentials: true
+      });
+      socket.on("connect", () => {
+        console.log("Connected:", socket.id);
+      });
+      socket.on("connect_error", (error) => {
+        console.error("Socket connection failed:", error.message);
+      });
+      chatForm.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const message = messageInput.value.trim();
+        if (!message || message.length > 2e3) {
+          return;
+        }
+        socket.emit("chat-message", message);
+        messageInput.value = "";
+      });
+      socket.on("chat-message", (message) => {
+        const messageElement = document.createElement("div");
+        messageElement.classList.add("message");
+        const isMyMessage = message.sender.toLowerCase() === "customer";
+        messageElement.classList.add(
+          isMyMessage ? "my-message" : "other-message"
+        );
+        const sender = document.createElement("strong");
+        sender.textContent = message.sender;
+        const content = document.createElement("span");
+        content.textContent = message.text;
+        const time = document.createElement("small");
+        time.textContent = message.time;
+        messageElement.append(sender, content, time);
+        messagesContainer.appendChild(messageElement);
+        messagesContainer.scrollTop = messagesContainer.scrollHeight;
+      });
+    } catch (error) {
+      console.error("Chat initialization failed:", error);
+    }
   }
-  var role = document.body.dataset.role;
-  socket.on("connect", () => {
-    console.log("Connected to server:", socket.id);
-    socket.emit("join-chat", role);
-  });
-  chatForm.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const message = messageInput.value.trim();
-    if (!message) return;
-    socket.emit("chat-message", message);
-    messageInput.value = "";
-  });
-  socket.on("chat-message", (message) => {
-    const messageElement = document.createElement("div");
-    messageElement.classList.add("message");
-    const isMyMessage = message.sender.toLowerCase() === role;
-    messageElement.classList.add(
-      isMyMessage ? "my-message" : "other-message"
-    );
-    const sender = document.createElement("strong");
-    sender.textContent = message.sender;
-    const content = document.createElement("span");
-    content.textContent = message.text;
-    const time = document.createElement("small");
-    time.textContent = message.time;
-    messageElement.appendChild(sender);
-    messageElement.appendChild(content);
-    messageElement.appendChild(time);
-    messagesContainer.appendChild(messageElement);
-    messagesContainer.scrollTop = messagesContainer.scrollHeight;
-  });
+  startChat();
 })();

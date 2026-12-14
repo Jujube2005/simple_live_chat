@@ -1,3 +1,4 @@
+
 import { pool } from "../config/database";
 
 export interface ChatMessage {
@@ -20,4 +21,25 @@ export async function getRoomMessages(
   );
 
   return result.rows;
+}
+
+export async function saveGuestMessage(
+  roomId: string,
+  sessionId: string,
+  message: string
+): Promise<ChatMessage> {
+  const result = await pool.query<ChatMessage>(
+    `INSERT INTO messages (
+       room_id,
+       sender_type,
+       guest_session_id,
+       admin_id,
+       message
+     )
+     VALUES ($1, 'guest', $2, NULL, $3)
+     RETURNING id, room_id, sender_type, message, created_at`,
+    [roomId, sessionId, message]
+  );
+
+  return result.rows[0];
 }

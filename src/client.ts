@@ -1,75 +1,103 @@
 
-import { io } from "socket.io-client";
+import { io, Socket } from "socket.io-client";
 
-// รูปแบบข้อมูลข้อความ
 interface ChatMessage {
   sender: string;
   text: string;
   time: string;
 }
 
-// เชื่อมต่อกับ Socket.IO Server
-const socket = io();
-
-// ดึง Element จาก HTML
-const chatForm = document.querySelector<HTMLFormElement>("#chat-form");
-const messageInput = document.querySelector<HTMLInputElement>("#message-input");
-const messagesContainer = document.querySelector<HTMLDivElement>("#messages");
-
-// ตรวจสอบว่า Element มีอยู่จริง
-if (!chatForm || !messageInput || !messagesContainer) {
-  throw new Error("Chat elements not found");
+interface GuestSessionResponse {
+  roomId: string;
 }
 
-// ตรวจจับ Role ของผู้ใช้งาน
-const role = document.body.dataset.role;
+async function startChat(): Promise<void> {
+  const chatForm =
+    document.querySelector<HTMLFormElement>("#chat-form");
 
-// เข้าร่วมห้องแชต
-socket.on("connect", () => {
-  console.log("Connected to server:", socket.id);
-  socket.emit("join-chat", role);
-});
+  const messageInput =
+    document.querySelector<HTMLInputElement>("#message-input");
 
-// เมื่อกดปุ่มส่งข้อความ
-chatForm.addEventListener("submit", (event: SubmitEvent) => {
-  event.preventDefault();
+  const messagesContainer =
+    document.querySelector<HTMLDivElement>("#messages");
 
-  const message = messageInput.value.trim();
+  if (!chatForm || !messageInput || !messagesContainer) {
+    throw new Error("Chat elements not found");
+  }
 
-  if (!message) return;
+  try {
+    // 1. Request guest session before connecting Socket.IO
+    const response = await fetch("/api/guest-session", {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+    });
 
-  // ส่งข้อความไปยัง Server
-  socket.emit("chat-message", message);
+    if (!response.ok) {
+      throw new Error("Unable to get guest session");
+    }
 
-  messageInput.value = "";
-});
+    const session: GuestSessionResponse = await response.json();
 
-// เมื่อได้รับข้อความจาก Server
-socket.on("chat-message", (message: ChatMessage) => {
-  const messageElement = document.createElement("div");
-  messageElement.classList.add("message");
+    console.log("Guest Room:", session.roomId);
 
-  const isMyMessage = message.sender.toLowerCase() === role;
+    // 2. Connect Socket.IO after session is ready
+    const socket: Socket = io({
+      withCredentials: true,
+    });
 
-  messageElement.classList.add(
-    isMyMessage ? "my-message" : "other-message"
-  );
+    socket.on("connect", () => {
+      console.log("Connected:", socket.id);
+    });
 
-  const sender = document.createElement("strong");
-  sender.textContent = message.sender;
+    socket.on("connect_error", (error) => {
+      console.error("Socket connection failed:", error.message);
+    });
 
-  const content = document.createElement("span");
-  content.textContent = message.text;
+    // 3. Send message
+    chatForm.addEventListener("submit", (event: SubmitEvent) => {
+      event.preventDefault();
 
-  const time = document.createElement("small");
-  time.textContent = message.time;
+      const message = messageInput.value.trim();
 
-  messageElement.appendChild(sender);
-  messageElement.appendChild(content);
-  messageElement.appendChild(time);
+      if (!message || message.length > 2000) {
+        return;
+      }
 
-  messagesContainer.appendChild(messageElement);
+      socket.emit("chat-message", message);
+      messageInput.value = "";
+    });
 
-  // เลื่อนลงไปยังข้อความล่าสุด
-  messagesContainer.scrollTop = messagesContainer.scrollHeight;
-});
+    // 4. Receive message
+    socket.on("chat-message", (message: ChatMessage) => {
+      const messageElement = document.createElement("div");
+      messageElement.classList.add("message");
+
+      const isMyMessage =
+        message.sender.toLowerCase() === "customer";
+
+      messageElement.classList.add(
+        isMyMessage ? "my-message" : "other-message"
+      );
+
+      const sender = document.createElement("strong");
+      sender.textContent = message.sender;
+
+      const content = document.createElement("span");
+      content.textContent = message.text;
+
+      const time = document.createElement("small");
+      time.textContent = message.time;
+
+      messageElement.append(sender, content, time);
+
+      messagesContainer.appendChild(messageElement);
+      messagesContainer.scrollTop = messagesContainer.scrollHeight;
+    });
+
+  } catch (error) {
+    console.error("Chat initialization failed:", error);
+  }
+}
+
+startChat();
