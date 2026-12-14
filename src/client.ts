@@ -3,6 +3,7 @@ import { io } from "socket.io-client";
 
 // รูปแบบข้อมูลข้อความ
 interface ChatMessage {
+  sender: string;
   text: string;
   time: string;
 }
@@ -26,7 +27,7 @@ const role = document.body.dataset.role;
 // เข้าร่วมห้องแชต
 socket.on("connect", () => {
   console.log("Connected to server:", socket.id);
-  socket.emit("join-chat");
+  socket.emit("join-chat", role);
 });
 
 // เมื่อกดปุ่มส่งข้อความ
@@ -49,7 +50,7 @@ socket.on("chat-message", (message: ChatMessage) => {
   messageElement.classList.add("message");
 
   const sender = document.createElement("strong");
-  sender.textContent = role === "admin" ? "Customer / Admin" : "Customer / Admin";
+  sender.textContent = message.sender;
 
   const content = document.createElement("span");
   content.textContent = message.text;

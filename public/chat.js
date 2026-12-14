@@ -3394,7 +3394,7 @@
   var role = document.body.dataset.role;
   socket.on("connect", () => {
     console.log("Connected to server:", socket.id);
-    socket.emit("join-chat");
+    socket.emit("join-chat", role);
   });
   chatForm.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -3407,7 +3407,7 @@
     const messageElement = document.createElement("div");
     messageElement.classList.add("message");
     const sender = document.createElement("strong");
-    sender.textContent = role === "admin" ? "Customer / Admin" : "Customer / Admin";
+    sender.textContent = message.sender;
     const content = document.createElement("span");
     content.textContent = message.text;
     const time = document.createElement("small");
