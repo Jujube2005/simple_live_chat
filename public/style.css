@@ -55,16 +55,16 @@ h2 {
   opacity: 0.7;
 }
 
-/* ข้อความ Customer */
-.message.customer {
+/* ข้อความของผู้ใช้งานที่กำลังเปิดหน้าเว็บ */
+.message.my-message {
   align-self: flex-end;
   background: #2563eb;
   color: white;
   border-bottom-right-radius: 3px;
 }
 
-/* ข้อความ Admin */
-.message.admin {
+/* ข้อความของอีกฝ่าย */
+.message.other-message {
   align-self: flex-start;
   background: #e5e7eb;
   color: #111827;

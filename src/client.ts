@@ -49,11 +49,11 @@ socket.on("chat-message", (message: ChatMessage) => {
   const messageElement = document.createElement("div");
   messageElement.classList.add("message");
 
-  if (message.sender.toLowerCase() === "customer") {
-    messageElement.classList.add("customer");
-  } else {
-    messageElement.classList.add("admin");
-  }
+  const isMyMessage = message.sender.toLowerCase() === role;
+
+  messageElement.classList.add(
+    isMyMessage ? "my-message" : "other-message"
+  );
 
   const sender = document.createElement("strong");
   sender.textContent = message.sender;
