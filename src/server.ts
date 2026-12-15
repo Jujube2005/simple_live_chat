@@ -2,6 +2,7 @@
 import express from "express";
 import { createServer } from "http";
 import { Server } from "socket.io";
+import type { Socket } from "socket.io";
 import cookieParser from "cookie-parser";
 
 import {
@@ -11,8 +12,10 @@ import {
 
 import {
   saveGuestMessage,
+  saveAdminMessage,
   getRoomMessages,
-  getAllChatRooms
+  getAllChatRooms,
+  chatRoomExists
 } from "./database/chatRepository";
 
 import {
@@ -22,11 +25,39 @@ import {
 
 import { sessionMiddleware } from "./config/session";
 
+import session from "express-session";
+
 console.log("SERVER.TS IS RUNNING");
 
 const app = express();
 const httpServer = createServer(app);
-const io = new Server(httpServer);
+const io = new Server(httpServer, {
+  cors: {
+    origin: "http://localhost:3000",
+    credentials: true,
+  },
+});
+
+const wrap = (middleware: express.RequestHandler) =>
+  (socket: Socket, next: (err?: Error) => void): void => {
+    const request = socket.request as express.Request;
+
+    middleware(
+      request,
+      {} as express.Response,
+      (err?: unknown) => {
+        if (err) {
+          return next(
+            err instanceof Error ? err : new Error(String(err))
+          );
+        }
+
+        next();
+      }
+    );
+  };
+
+io.use(wrap(sessionMiddleware));
 
 const PORT = 3000;
 const GUEST_COOKIE = "guest_session";
@@ -65,6 +96,53 @@ function getCookieValue(
 
   return null;
 }
+
+
+app.get("/api/admin/chat-rooms/:roomId/messages", async (req, res) => {
+  try {
+    if (!req.session.adminId) {
+      return res.status(401).json({
+        message: "Unauthorized",
+      });
+    }
+
+    const { roomId } = req.params;
+
+    const uuidPattern =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+    if (!uuidPattern.test(roomId)) {
+      return res.status(400).json({
+        message: "Invalid room ID",
+      });
+    }
+
+    const exists = await chatRoomExists(roomId);
+
+    if (!exists) {
+      return res.status(404).json({
+        message: "Chat room not found",
+      });
+    }
+
+    const messages = await getRoomMessages(roomId);
+
+    res.setHeader("Cache-Control", "no-store");
+
+    return res.json({
+      roomId,
+      messages,
+    });
+
+  } catch (error) {
+    console.error("Admin chat history error:", error);
+
+    return res.status(500).json({
+      message: "Unable to load chat history",
+    });
+  }
+});
+
 
 // Admin login
 app.post("/api/admin/login", async (req, res) => {
@@ -280,9 +358,21 @@ app.get("/api/chat-history", async (req, res) => {
   }
 });
 
-// Socket.IO guest authentication
+
+// Socket.IO authentication for Guest and Admin
 io.use(async (socket, next) => {
   try {
+    const request = socket.request as express.Request;
+
+    // Check Admin Session first
+    if (request.session?.adminId) {
+      socket.data.role = "admin";
+      socket.data.adminId = request.session.adminId;
+
+      return next();
+    }
+
+    // Check Guest Session
     const cookieHeader = socket.handshake.headers.cookie;
 
     const token = getCookieValue(
@@ -294,58 +384,112 @@ io.use(async (socket, next) => {
       return next(new Error("Unauthorized"));
     }
 
-    const session = await findGuestSession(token);
+    const guestSession = await findGuestSession(token);
 
-    if (!session) {
+    if (!guestSession) {
       return next(new Error("Invalid or expired session"));
     }
 
     socket.data.role = "guest";
-    socket.data.sessionId = session.session_id;
-    socket.data.roomId = session.room_id;
+    socket.data.sessionId = guestSession.session_id;
+    socket.data.roomId = guestSession.room_id;
 
-    next();
+    return next();
 
   } catch (error) {
     console.error("Socket authentication error:", error);
-
-    next(new Error("Authentication failed"));
+    return next(new Error("Authentication failed"));
   }
 });
 
 // Socket.IO connection
 io.on("connection", (socket) => {
-  const roomId = socket.data.roomId;
-  const sessionId = socket.data.sessionId;
+  console.log(`Connected: ${socket.id}, Role: ${socket.data.role}`);
 
-  console.log(
-    `Guest connected: ${socket.id}, Room: ${roomId}`
-  );
+  // Guest automatically joins their own room
+  if (socket.data.role === "guest") {
+    const roomId = socket.data.roomId;
+    socket.join(roomId);
 
-  socket.join(roomId);
+    console.log(`Guest joined room: ${roomId}`);
+  }
 
+  // Admin selects a customer chat room
+  socket.on("select-chat-room", async (roomId: string) => {
+    if (socket.data.role !== "admin") return;
+    if (typeof roomId !== "string") return;
+
+    // Validate UUID format
+    const uuidPattern =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+    if (!uuidPattern.test(roomId)) return;
+
+    try {
+      const exists = await chatRoomExists(roomId);
+
+      if (!exists) {
+        socket.emit("room-error", "ไม่พบห้องแชทนี้");
+        return;
+      }
+
+      // Leave previously selected room
+      if (socket.data.roomId) {
+        socket.leave(socket.data.roomId);
+      }
+
+      socket.data.roomId = roomId;
+      socket.join(roomId);
+
+      socket.emit("room-selected", {
+        roomId,
+        message: "เข้าห้องแชทสำเร็จ"
+      });
+
+      console.log(`Admin ${socket.data.adminId} joined room: ${roomId}`);
+
+    } catch (error) {
+      console.error("Select room error:", error);
+      socket.emit("room-error", "ไม่สามารถเข้าห้องแชทได้");
+    }
+  });
+
+  // Handle messages from Guest and Admin
   socket.on("chat-message", async (message: string) => {
     if (typeof message !== "string") return;
 
     const cleanMessage = message.trim();
 
-    if (!cleanMessage || cleanMessage.length > 2000) {
-      return;
-    }
+    if (!cleanMessage || cleanMessage.length > 2000) return;
+
+    const roomId = socket.data.roomId;
+
+    // Admin must select a room before sending
+    if (!roomId) return;
 
     try {
-      const savedMessage = await saveGuestMessage(
-        roomId,
-        sessionId,
-        cleanMessage
-      );
+      let savedMessage;
+
+      if (socket.data.role === "guest") {
+        savedMessage = await saveGuestMessage(
+          roomId,
+          socket.data.sessionId,
+          cleanMessage
+        );
+      } else if (socket.data.role === "admin") {
+        savedMessage = await saveAdminMessage(
+          roomId,
+          socket.data.adminId,
+          cleanMessage
+        );
+      } else {
+        return;
+      }
 
       io.to(roomId).emit("chat-message", {
-        sender: "Customer",
+        sender: socket.data.role === "admin" ? "Admin" : "Customer",
         text: savedMessage.message,
-        time: new Date(
-          savedMessage.created_at
-        ).toLocaleTimeString("th-TH"),
+        time: new Date(savedMessage.created_at).toLocaleTimeString("th-TH")
       });
 
       console.log("Message saved:", savedMessage.id);
@@ -356,9 +500,10 @@ io.on("connection", (socket) => {
   });
 
   socket.on("disconnect", () => {
-    console.log(`Guest disconnected: ${socket.id}`);
+    console.log(`Disconnected: ${socket.id}, Role: ${socket.data.role}`);
   });
 });
+
 
 httpServer.listen(PORT, () => {
   console.log(`Server running at http://localhost:${PORT}`);

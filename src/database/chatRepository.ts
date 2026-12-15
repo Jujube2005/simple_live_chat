@@ -82,3 +82,40 @@ export async function getAllChatRooms(): Promise<ChatRoom[]> {
 
   return result.rows;
 }
+
+
+export async function saveAdminMessage(
+  roomId: string,
+  adminId: string,
+  message: string
+): Promise<ChatMessage> {
+  const result = await pool.query<ChatMessage>(
+    `INSERT INTO messages (
+       room_id,
+       sender_type,
+       guest_session_id,
+       admin_id,
+       message
+     )
+     VALUES ($1, 'admin', NULL, $2, $3)
+     RETURNING id, room_id, sender_type, message, created_at`,
+    [roomId, adminId, message]
+  );
+
+  return result.rows[0];
+}
+
+
+export async function chatRoomExists(
+  roomId: string
+): Promise<boolean> {
+  const result = await pool.query(
+    `SELECT id
+     FROM chat_rooms
+     WHERE id = $1
+     LIMIT 1`,
+    [roomId]
+  );
+
+  return result.rowCount !== null && result.rowCount > 0;
+}

@@ -8,7 +8,6 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-
   <div class="chat-container">
     <h2>Admin Dashboard</h2>
 
@@ -17,11 +16,34 @@
       <button id="logout-button">ออกจากระบบ</button>
     </div>
 
-    <div id="room-list">
-      กำลังโหลดรายการห้องแชท...
+    <div class="admin-layout">
+      <section class="room-panel">
+        <h3>ห้องแชท</h3>
+        <div id="room-list">กำลังโหลดรายการห้องแชท...</div>
+      </section>
+
+      <section class="message-panel">
+        <h3 id="selected-room-title">เลือกห้องแชทเพื่อเริ่มสนทนา</h3>
+
+        <div id="admin-chat-messages" class="chat-messages">
+          <p>ยังไม่ได้เลือกห้องแชท</p>
+        </div>
+
+        <form id="admin-chat-form">
+          <input
+            type="text"
+            id="admin-message-input"
+            placeholder="พิมพ์ข้อความ..."
+            autocomplete="off"
+            disabled
+          >
+          <button type="submit" disabled>ส่ง</button>
+        </form>
+      </section>
     </div>
   </div>
 
+  <script src="/socket.io/socket.io.js"></script>
   <script src="admin-dashboard.js"></script>
 </body>
 </html>
