@@ -2,6 +2,7 @@
 import { createHash, randomBytes } from "crypto";
 import { pool } from "../config/database";
 
+
 export async function createGuestSession() {
   // สร้าง Token แบบสุ่มที่คาดเดาได้ยาก
   const token = randomBytes(32).toString("hex");

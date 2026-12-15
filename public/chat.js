@@ -3392,16 +3392,33 @@
       throw new Error("Chat elements not found");
     }
     try {
-      const response = await fetch("/api/guest-session", {
-        method: "GET",
+      const sessionResponse = await fetch("/api/guest-session", {
         credentials: "same-origin",
         cache: "no-store"
       });
-      if (!response.ok) {
+      if (!sessionResponse.ok) {
         throw new Error("Unable to get guest session");
       }
-      const session = await response.json();
+      const session = await sessionResponse.json();
       console.log("Guest Room:", session.roomId);
+      const historyResponse = await fetch("/api/chat-history", {
+        credentials: "same-origin",
+        cache: "no-store"
+      });
+      if (!historyResponse.ok) {
+        throw new Error("Unable to load chat history");
+      }
+      const history = await historyResponse.json();
+      if (history.roomId !== session.roomId) {
+        throw new Error("Chat room mismatch");
+      }
+      history.messages.forEach((message) => {
+        displayMessage({
+          sender: message.sender_type === "guest" ? "Customer" : "Admin",
+          text: message.message,
+          time: new Date(message.created_at).toLocaleTimeString("th-TH")
+        }, messagesContainer);
+      });
       const socket = lookup2({
         withCredentials: true
       });
@@ -3414,32 +3431,37 @@
       chatForm.addEventListener("submit", (event) => {
         event.preventDefault();
         const message = messageInput.value.trim();
-        if (!message || message.length > 2e3) {
+        if (!message || message.length > 2e3) return;
+        if (!socket.connected) {
+          console.error("Socket is not connected");
           return;
         }
         socket.emit("chat-message", message);
         messageInput.value = "";
       });
       socket.on("chat-message", (message) => {
-        const messageElement = document.createElement("div");
-        messageElement.classList.add("message");
-        const isMyMessage = message.sender.toLowerCase() === "customer";
-        messageElement.classList.add(
-          isMyMessage ? "my-message" : "other-message"
-        );
-        const sender = document.createElement("strong");
-        sender.textContent = message.sender;
-        const content = document.createElement("span");
-        content.textContent = message.text;
-        const time = document.createElement("small");
-        time.textContent = message.time;
-        messageElement.append(sender, content, time);
-        messagesContainer.appendChild(messageElement);
-        messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        displayMessage(message, messagesContainer);
       });
     } catch (error) {
       console.error("Chat initialization failed:", error);
     }
+  }
+  function displayMessage(message, container) {
+    const messageElement = document.createElement("div");
+    messageElement.classList.add("message");
+    const isMyMessage = message.sender.toLowerCase() === "customer";
+    messageElement.classList.add(
+      isMyMessage ? "my-message" : "other-message"
+    );
+    const sender = document.createElement("strong");
+    sender.textContent = message.sender;
+    const content = document.createElement("span");
+    content.textContent = message.text;
+    const time = document.createElement("small");
+    time.textContent = message.time;
+    messageElement.append(sender, content, time);
+    container.appendChild(messageElement);
+    container.scrollTop = container.scrollHeight;
   }
   startChat();
 })();

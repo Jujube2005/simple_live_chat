@@ -2,13 +2,29 @@
 import { io, Socket } from "socket.io-client";
 
 interface ChatMessage {
+  id?: string;
+  room_id?: string;
+  sender_type?: "guest" | "admin";
   sender: string;
   text: string;
   time: string;
+  message?: string;
+  created_at?: string;
 }
 
 interface GuestSessionResponse {
   roomId: string;
+}
+
+interface ChatHistoryResponse {
+  roomId: string;
+  messages: {
+    id: string;
+    room_id: string;
+    sender_type: "guest" | "admin";
+    message: string;
+    created_at: string;
+  }[];
 }
 
 async function startChat(): Promise<void> {
@@ -26,22 +42,50 @@ async function startChat(): Promise<void> {
   }
 
   try {
-    // 1. Request guest session before connecting Socket.IO
-    const response = await fetch("/api/guest-session", {
-      method: "GET",
+    // Get guest session
+    const sessionResponse = await fetch("/api/guest-session", {
       credentials: "same-origin",
       cache: "no-store",
     });
 
-    if (!response.ok) {
+    if (!sessionResponse.ok) {
       throw new Error("Unable to get guest session");
     }
 
-    const session: GuestSessionResponse = await response.json();
+    const session: GuestSessionResponse =
+      await sessionResponse.json();
 
     console.log("Guest Room:", session.roomId);
 
-    // 2. Connect Socket.IO after session is ready
+    // Load chat history
+    const historyResponse = await fetch("/api/chat-history", {
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+
+    if (!historyResponse.ok) {
+      throw new Error("Unable to load chat history");
+    }
+
+    const history: ChatHistoryResponse =
+      await historyResponse.json();
+
+    if (history.roomId !== session.roomId) {
+      throw new Error("Chat room mismatch");
+    }
+
+    // Display old messages
+    history.messages.forEach((message) => {
+      displayMessage({
+        sender: message.sender_type === "guest"
+          ? "Customer"
+          : "Admin",
+        text: message.message,
+        time: new Date(message.created_at).toLocaleTimeString("th-TH"),
+      }, messagesContainer);
+    });
+
+    // Connect Socket.IO after history has loaded
     const socket: Socket = io({
       withCredentials: true,
     });
@@ -54,13 +98,16 @@ async function startChat(): Promise<void> {
       console.error("Socket connection failed:", error.message);
     });
 
-    // 3. Send message
+    // Send new message
     chatForm.addEventListener("submit", (event: SubmitEvent) => {
       event.preventDefault();
 
       const message = messageInput.value.trim();
 
-      if (!message || message.length > 2000) {
+      if (!message || message.length > 2000) return;
+
+      if (!socket.connected) {
+        console.error("Socket is not connected");
         return;
       }
 
@@ -68,36 +115,43 @@ async function startChat(): Promise<void> {
       messageInput.value = "";
     });
 
-    // 4. Receive message
+    // Receive new messages
     socket.on("chat-message", (message: ChatMessage) => {
-      const messageElement = document.createElement("div");
-      messageElement.classList.add("message");
-
-      const isMyMessage =
-        message.sender.toLowerCase() === "customer";
-
-      messageElement.classList.add(
-        isMyMessage ? "my-message" : "other-message"
-      );
-
-      const sender = document.createElement("strong");
-      sender.textContent = message.sender;
-
-      const content = document.createElement("span");
-      content.textContent = message.text;
-
-      const time = document.createElement("small");
-      time.textContent = message.time;
-
-      messageElement.append(sender, content, time);
-
-      messagesContainer.appendChild(messageElement);
-      messagesContainer.scrollTop = messagesContainer.scrollHeight;
+      displayMessage(message, messagesContainer);
     });
 
   } catch (error) {
     console.error("Chat initialization failed:", error);
   }
+}
+
+function displayMessage(
+  message: ChatMessage,
+  container: HTMLDivElement
+): void {
+  const messageElement = document.createElement("div");
+  messageElement.classList.add("message");
+
+  const isMyMessage =
+    message.sender.toLowerCase() === "customer";
+
+  messageElement.classList.add(
+    isMyMessage ? "my-message" : "other-message"
+  );
+
+  const sender = document.createElement("strong");
+  sender.textContent = message.sender;
+
+  const content = document.createElement("span");
+  content.textContent = message.text;
+
+  const time = document.createElement("small");
+  time.textContent = message.time;
+
+  messageElement.append(sender, content, time);
+
+  container.appendChild(messageElement);
+  container.scrollTop = container.scrollHeight;
 }
 
 startChat();

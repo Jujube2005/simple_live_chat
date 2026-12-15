@@ -9,6 +9,11 @@ import {
   findGuestSession,
 } from "./database/guestRepository";
 
+import {
+  saveGuestMessage,
+  getRoomMessages,
+} from "./database/chatRepository";
+
 console.log("SERVER.TS IS RUNNING");
 
 const app = express();
@@ -23,7 +28,6 @@ app.use(express.json());
 app.use(cookieParser());
 app.use(express.static("public"));
 
-// อ่านค่าจาก Cookie
 function getCookieValue(
   cookieHeader: string | undefined,
   name: string
@@ -52,7 +56,7 @@ function getCookieValue(
   return null;
 }
 
-// สร้างหรือค้นหา Guest Session
+// Create or reuse guest session
 app.get("/api/guest-session", async (req, res) => {
   try {
     const token = req.cookies[GUEST_COOKIE];
@@ -84,6 +88,7 @@ app.get("/api/guest-session", async (req, res) => {
     return res.status(201).json({
       roomId: guest.roomId,
     });
+
   } catch (error) {
     console.error("Guest session error:", error);
 
@@ -93,7 +98,44 @@ app.get("/api/guest-session", async (req, res) => {
   }
 });
 
-// ตรวจสอบ Guest Token ก่อนอนุญาตให้เชื่อมต่อ Socket.IO
+// Get chat history for authenticated guest
+app.get("/api/chat-history", async (req, res) => {
+  try {
+    const token = req.cookies[GUEST_COOKIE];
+
+    if (typeof token !== "string") {
+      return res.status(401).json({
+        error: "Unauthorized",
+      });
+    }
+
+    const session = await findGuestSession(token);
+
+    if (!session) {
+      return res.status(401).json({
+        error: "Invalid or expired session",
+      });
+    }
+
+    const messages = await getRoomMessages(session.room_id);
+
+    res.setHeader("Cache-Control", "no-store");
+
+    return res.json({
+      roomId: session.room_id,
+      messages,
+    });
+
+  } catch (error) {
+    console.error("Chat history error:", error);
+
+    return res.status(500).json({
+      error: "Unable to load chat history",
+    });
+  }
+});
+
+// Authenticate Socket.IO using guest cookie
 io.use(async (socket, next) => {
   try {
     const cookieHeader = socket.handshake.headers.cookie;
@@ -113,30 +155,30 @@ io.use(async (socket, next) => {
       return next(new Error("Invalid or expired session"));
     }
 
-    // กำหนดข้อมูลจาก Database เท่านั้น
     socket.data.role = "guest";
     socket.data.sessionId = session.session_id;
     socket.data.roomId = session.room_id;
 
     next();
+
   } catch (error) {
     console.error("Socket authentication error:", error);
     next(new Error("Authentication failed"));
   }
 });
 
-// ระบบแชทแยกห้อง
+// Socket.IO connection
 io.on("connection", (socket) => {
   const roomId = socket.data.roomId;
+  const sessionId = socket.data.sessionId;
 
   console.log(
     `Guest connected: ${socket.id}, Room: ${roomId}`
   );
 
-  // เข้าห้องตาม Room ID ที่ Server ตรวจสอบแล้ว
   socket.join(roomId);
 
-  socket.on("chat-message", (message: string) => {
+  socket.on("chat-message", async (message: string) => {
     if (typeof message !== "string") return;
 
     const cleanMessage = message.trim();
@@ -145,12 +187,26 @@ io.on("connection", (socket) => {
       return;
     }
 
-    // ส่งเฉพาะสมาชิกในห้องของลูกค้าคนนี้
-    io.to(roomId).emit("chat-message", {
-      sender: "Customer",
-      text: cleanMessage,
-      time: new Date().toLocaleTimeString("th-TH"),
-    });
+    try {
+      const savedMessage = await saveGuestMessage(
+        roomId,
+        sessionId,
+        cleanMessage
+      );
+
+      io.to(roomId).emit("chat-message", {
+        sender: "Customer",
+        text: savedMessage.message,
+        time: new Date(
+          savedMessage.created_at
+        ).toLocaleTimeString("th-TH"),
+      });
+
+      console.log("Message saved:", savedMessage.id);
+
+    } catch (error) {
+      console.error("Message save failed:", error);
+    }
   });
 
   socket.on("disconnect", () => {
