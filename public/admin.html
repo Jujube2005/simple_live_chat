@@ -1,29 +1,40 @@
+
 <!DOCTYPE html>
 <html lang="th">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Admin Chat</title>
+  <title>Admin Login</title>
   <link rel="stylesheet" href="style.css">
 </head>
-<body data-role="admin">
+<body>
 
   <div class="chat-container">
-    <h2>Admin Chat</h2>
+    <h2>Admin Login</h2>
 
-    <div id="messages" class="messages"></div>
-
-    <form id="chat-form">
+    <form id="login-form">
       <input
         type="text"
-        id="message-input"
-        placeholder="พิมพ์ข้อความ..."
-        autocomplete="off"
+        id="username"
+        placeholder="Username"
+        autocomplete="username"
+        required
       >
-      <button type="submit">ส่ง</button>
+
+      <input
+        type="password"
+        id="password"
+        placeholder="Password"
+        autocomplete="current-password"
+        required
+      >
+
+      <button type="submit">เข้าสู่ระบบ</button>
     </form>
+
+    <p id="login-error"></p>
   </div>
 
-  <script src="chat.js"></script>
+  <script src="admin.js"></script>
 </body>
 </html>
