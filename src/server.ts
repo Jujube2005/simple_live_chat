@@ -14,6 +14,13 @@ import {
   getRoomMessages,
 } from "./database/chatRepository";
 
+import {
+  findAdminByUsername,
+  verifyAdminPassword,
+} from "./database/adminRepository";
+
+import { sessionMiddleware } from "./config/session";
+
 console.log("SERVER.TS IS RUNNING");
 
 const app = express();
@@ -26,8 +33,10 @@ const SESSION_MAX_AGE = 12 * 60 * 60 * 1000;
 
 app.use(express.json());
 app.use(cookieParser());
+app.use(sessionMiddleware);
 app.use(express.static("public"));
 
+// Get cookie value
 function getCookieValue(
   cookieHeader: string | undefined,
   name: string
@@ -56,7 +65,114 @@ function getCookieValue(
   return null;
 }
 
-// Create or reuse guest session
+// Admin login
+app.post("/api/admin/login", async (req, res) => {
+  try {
+    const { username, password } = req.body;
+
+    if (
+      typeof username !== "string" ||
+      typeof password !== "string" ||
+      !username.trim() ||
+      !password
+    ) {
+      return res.status(400).json({
+        error: "Username and password are required",
+      });
+    }
+
+    const admin = await findAdminByUsername(username.trim());
+
+    if (!admin) {
+      return res.status(401).json({
+        error: "Invalid username or password",
+      });
+    }
+
+    const passwordValid = await verifyAdminPassword(
+      password,
+      admin.password_hash
+    );
+
+    if (!passwordValid) {
+      return res.status(401).json({
+        error: "Invalid username or password",
+      });
+    }
+
+    req.session.regenerate((error) => {
+      if (error) {
+        console.error("Session regeneration error:", error);
+
+        return res.status(500).json({
+          error: "Unable to create admin session",
+        });
+      }
+
+      req.session.adminId = admin.id;
+
+      req.session.save((saveError) => {
+        if (saveError) {
+          console.error("Session save error:", saveError);
+
+          return res.status(500).json({
+            error: "Unable to save admin session",
+          });
+        }
+
+        return res.json({
+          message: "Login successful",
+          admin: {
+            id: admin.id,
+            username: admin.username,
+          },
+        });
+      });
+    });
+
+  } catch (error) {
+    console.error("Admin login error:", error);
+
+    return res.status(500).json({
+      error: "Login failed",
+    });
+  }
+});
+
+// Check admin login status
+app.get("/api/admin/me", (req, res) => {
+  if (!req.session.adminId) {
+    return res.status(401).json({
+      authenticated: false,
+    });
+  }
+
+  return res.json({
+    authenticated: true,
+    adminId: req.session.adminId,
+  });
+});
+
+// Admin logout
+app.post("/api/admin/logout", (req, res) => {
+  req.session.destroy((error) => {
+    if (error) {
+      console.error("Logout error:", error);
+
+      return res.status(500).json({
+        error: "Logout failed",
+      });
+    }
+
+    res.clearCookie("connect.sid");
+
+    return res.json({
+      message: "Logout successful",
+    });
+  });
+});
+
+// Guest session
 app.get("/api/guest-session", async (req, res) => {
   try {
     const token = req.cookies[GUEST_COOKIE];
@@ -98,7 +214,7 @@ app.get("/api/guest-session", async (req, res) => {
   }
 });
 
-// Get chat history for authenticated guest
+// Guest chat history
 app.get("/api/chat-history", async (req, res) => {
   try {
     const token = req.cookies[GUEST_COOKIE];
@@ -135,7 +251,7 @@ app.get("/api/chat-history", async (req, res) => {
   }
 });
 
-// Authenticate Socket.IO using guest cookie
+// Socket.IO guest authentication
 io.use(async (socket, next) => {
   try {
     const cookieHeader = socket.handshake.headers.cookie;
@@ -163,6 +279,7 @@ io.use(async (socket, next) => {
 
   } catch (error) {
     console.error("Socket authentication error:", error);
+
     next(new Error("Authentication failed"));
   }
 });
