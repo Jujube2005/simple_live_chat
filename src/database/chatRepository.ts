@@ -1,4 +1,3 @@
-
 import { pool } from "../config/database";
 
 export interface ChatMessage {
@@ -42,4 +41,44 @@ export async function saveGuestMessage(
   );
 
   return result.rows[0];
+}
+
+
+export interface ChatRoom {
+  id: string;
+  status: "open" | "closed";
+  created_at: Date;
+  updated_at: Date;
+  guest_session_id: string;
+  last_message: string | null;
+  last_message_at: Date | null;
+}
+
+export async function getAllChatRooms(): Promise<ChatRoom[]> {
+  const result = await pool.query<ChatRoom>(
+    `SELECT
+       cr.id,
+       cr.status,
+       cr.created_at,
+       cr.updated_at,
+       cr.guest_session_id,
+       (
+         SELECT m.message
+         FROM messages m
+         WHERE m.room_id = cr.id
+         ORDER BY m.created_at DESC
+         LIMIT 1
+       ) AS last_message,
+       (
+         SELECT m.created_at
+         FROM messages m
+         WHERE m.room_id = cr.id
+         ORDER BY m.created_at DESC
+         LIMIT 1
+       ) AS last_message_at
+     FROM chat_rooms cr
+     ORDER BY cr.updated_at DESC`
+  );
+
+  return result.rows;
 }

@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="th">
 <head>
@@ -11,9 +12,14 @@
   <div class="chat-container">
     <h2>Admin Dashboard</h2>
 
-    <p>ยินดีต้อนรับ Admin</p>
+    <div class="admin-header">
+      <p>รายการห้องแชทของลูกค้า</p>
+      <button id="logout-button">ออกจากระบบ</button>
+    </div>
 
-    <button id="logout-button">ออกจากระบบ</button>
+    <div id="room-list">
+      กำลังโหลดรายการห้องแชท...
+    </div>
   </div>
 
   <script src="admin-dashboard.js"></script>

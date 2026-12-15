@@ -12,6 +12,7 @@ import {
 import {
   saveGuestMessage,
   getRoomMessages,
+  getAllChatRooms
 } from "./database/chatRepository";
 
 import {
@@ -140,10 +141,36 @@ app.post("/api/admin/login", async (req, res) => {
 });
 
 // Check admin login status
+
+app.get("/api/admin/chat-rooms", async (req, res) => {
+  try {
+    if (!req.session.adminId) {
+      res.status(401).json({
+        message: "Unauthorized"
+      });
+      return;
+    }
+
+    const rooms = await getAllChatRooms();
+
+    res.json({
+      rooms
+    });
+  } catch (error) {
+    console.error("Failed to get chat rooms:", error);
+
+    res.status(500).json({
+      message: "Failed to get chat rooms"
+    });
+  }
+});
+
+
 app.get("/api/admin/me", (req, res) => {
   if (!req.session.adminId) {
     return res.status(401).json({
       authenticated: false,
+      message: "Unauthorized",
     });
   }
 
@@ -152,6 +179,8 @@ app.get("/api/admin/me", (req, res) => {
     adminId: req.session.adminId,
   });
 });
+
+
 
 // Admin logout
 app.post("/api/admin/logout", (req, res) => {
